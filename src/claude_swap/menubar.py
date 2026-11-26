@@ -39,6 +39,12 @@ from claude_swap.switcher import SENTINEL_NOTES, USAGE_RELOGIN_REQUIRED
 ICON = "⇄"
 REFRESH_CHOICES: tuple[int, ...] = (30, 60, 300)
 AUTO_THRESHOLD_CHOICES: tuple[int, ...] = (80, 90, 95, 98)
+STRATEGY_LABELS = {
+    "best": "Most quota left",
+    "weekly-first": "At threshold: soonest weekly reset",
+    "consume-first": "Proactively use soonest weekly reset",
+    "priority-consume-first": "Account priority, then weekly reset",
+}
 TITLE_PCT_CHOICES: tuple[str, ...] = ("off", "5h", "7d", "both")
 SWITCH_HISTORY_LIMIT = 10
 # How long an identical engine error stays quiet after being surfaced. The
@@ -791,7 +797,7 @@ def run(switcher) -> int:
     )
 
     from claude_swap.autoswitch import AutoSwitchEngine
-    from claude_swap.settings import load_settings, set_setting
+    from claude_swap.settings import AUTOSWITCH_STRATEGIES, load_settings, set_setting
     from claude_swap.snapshot_source import SnapshotSource
 
     settings_path = switcher.backup_dir / "menubar_settings.json"
@@ -1047,13 +1053,6 @@ def run(switcher) -> int:
                         self.rebuild_menu()
                         self.refresh_async()  # display fetching resumes on its own
 
-        def _threshold(self) -> int:
-            """Current auto-switch threshold from core settings (for the menu)."""
-            try:
-                return int(load_settings(self.switcher.backup_dir).threshold)
-            except Exception:
-                return 0
-
         # ---- menu construction -----------------------------------------------
         def _t(self, message, **values):
             return translate(self.settings.language, message, **values)
@@ -1249,9 +1248,17 @@ def run(switcher) -> int:
             menu.add(auto_item)
 
             threshold_menu = rumps.MenuItem(self._t("Auto-switch threshold"))
-            current = self._threshold()
+            core = load_settings(self.switcher.backup_dir)
+            strategies = rumps.MenuItem(self._t("Auto-switch strategy"))
+            for strategy in AUTOSWITCH_STRATEGIES:
+                label = self._t(STRATEGY_LABELS.get(strategy, strategy))
+                choice = rumps.MenuItem(label, callback=self._make_policy_choice("strategy", strategy))
+                choice.state = int(core.strategy == strategy)
+                strategies.add(choice)
+            menu.add(strategies)
+            current = core.threshold
             for pct in AUTO_THRESHOLD_CHOICES:
-                ch = rumps.MenuItem(f"{pct}%", callback=self._make_threshold(pct))
+                ch = rumps.MenuItem(f"{pct}%", callback=self._make_policy_choice("threshold", str(pct)))
                 ch.state = 1 if current == pct else 0
                 threshold_menu.add(ch)
             menu.add(threshold_menu)
@@ -1448,12 +1455,12 @@ def run(switcher) -> int:
             self._start_engine()
             self.rebuild_menu()
 
-        def _make_threshold(self, pct):
+        def _make_policy_choice(self, key, value):
             def cb(_sender):
                 try:
-                    set_setting(self.switcher.backup_dir, "autoswitch.threshold", str(pct))
+                    set_setting(self.switcher.backup_dir, f"autoswitch.{key}", value)
                 except Exception as e:
-                    rumps.alert(title="claude-swap", message=f"Couldn't set threshold: {e}")
+                    rumps.alert(title="claude-swap", message=self._t("Could not save setting: {error}", error=str(e)))
                     return
                 self._restart_engine()  # apply immediately if running
                 self.rebuild_menu()
