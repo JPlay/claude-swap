@@ -31,7 +31,7 @@ from typing import ClassVar
 
 from claude_swap import launch_agent, oauth, pace
 from claude_swap.exceptions import ClaudeSwitchError, CredentialReadError
-from claude_swap.menubar_locale import translate, duration
+from claude_swap.menubar_locale import translate, duration, strategy_tooltip
 from claude_swap.fsutil import atomic_write_text
 from claude_swap.printer import warning
 from claude_swap.switcher import SENTINEL_NOTES, USAGE_RELOGIN_REQUIRED
@@ -1254,6 +1254,7 @@ def run(switcher) -> int:
                 label = self._t(STRATEGY_LABELS.get(strategy, strategy))
                 choice = rumps.MenuItem(label, callback=self._make_policy_choice("strategy", strategy))
                 choice.state = int(core.strategy == strategy)
+                _set_tooltip(choice, strategy_tooltip(self.settings.language, strategy))
                 strategies.add(choice)
             menu.add(strategies)
             current = core.threshold

@@ -1,5 +1,48 @@
 """Display strings for the macOS menu."""
 
+# Each line is a complete thought so native menu tooltips are easy to scan.
+STRATEGY_HELP = {
+    "best": (
+        "Stay on the current account until its usage reaches a switch threshold.\n"
+        "Then prefer the eligible account with the most quota left.",
+        "当前账号的用量达到切换阈值时，才开始挑选下一个账号。\n"
+        "优先选剩余额度最多的可用账号。适合想在一个账号上连续工作的人。",
+    ),
+    "weekly-first": (
+        "Stay on the current account until it reaches a switch threshold.\n"
+        "Then prefer the eligible account whose weekly quota resets soonest.\n"
+        "If the current account hits a hard limit, remaining quota takes priority.",
+        "平时继续用当前账号。达到切换阈值后，优先选周额度最早重置的可用账号。\n"
+        "例如，两个账号都合适，一个今晚重置，一个周五重置，会先选今晚的。\n"
+        "如果当前账号已经用尽额度，则优先考虑剩余额度。",
+    ),
+    "consume-first": (
+        "An earlier weekly reset can trigger a switch even below the threshold.\n"
+        "The target needs room below its thresholds, and the switch cooldown applies.\n"
+        "Use this to spend weekly quota before it resets.",
+        "即使当前用量还低，也可能提前切到周额度更早重置的账号。\n"
+        "例如，另一个账号今晚就重置，而且额度充足，冷却结束后就可以切过去先用它。\n"
+        "这里看的是每周额度刷新时间，与订阅账单到期日无关。",
+    ),
+    "priority-consume-first": (
+        "Use the highest available account priority first, then the earliest weekly reset.\n"
+        "After cooldown, a higher-priority account can take over before the current one reaches a threshold.\n"
+        "If every candidate is at or above a threshold, stay put and check again later.",
+        "先选你设定的最高优先级，同级账号中先用周额度最早重置的。\n"
+        "高优先级账号恢复可用后，冷却结束就可以提前切回去。\n"
+        "如果所有候选账号都已达到各自的阈值，就留在当前账号，稍后再检查。",
+    ),
+}
+
+
+def strategy_tooltip(language, strategy):
+    descriptions = STRATEGY_HELP.get(strategy)
+    if descriptions is None:
+        return strategy
+    english, chinese = descriptions
+    return strategy + "\n" + (chinese if language == "zh-Hans" else english)
+
+
 ZH = {
     'Auto-switch failed to start': '自动切换启动失败',
     'Auto-switch stopped': '自动切换已停止',
