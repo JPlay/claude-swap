@@ -216,6 +216,22 @@ class ActiveCredentials(NamedTuple):
 # the only prefix it ever tests for; its API-key validation is charset-only).
 _OAUTH_TOKEN_PREFIXES = ("sk-ant-oat", "sk-ant-ort")
 
+# Prefix of a claude.ai session key: the browser's ``sessionKey`` cookie. The
+# Linux build of Claude Code 2.1.337 tests for it in one place only: the
+# credential of a cloud (remote) session, which it sends as ``Cookie:
+# sessionKey=…``. Its login stores hold OAuth credentials and API keys, never a
+# session key.
+_SESSION_KEY_PREFIX = "sk-ant-sid"
+
+
+def looks_like_session_key(token: str | None) -> bool:
+    """Whether a pasted token is a claude.ai session key (``sk-ant-sid…``).
+
+    Claude Code cannot sign in with one, and ``looks_like_api_key`` would take
+    it for a managed API key, so ``add-token`` refuses it before classifying.
+    """
+    return bool(token) and token.strip().startswith(_SESSION_KEY_PREFIX)
+
 
 def looks_like_api_key(credentials: str | None) -> bool:
     """Whether a stored active credential is a raw managed API key vs OAuth JSON.
@@ -257,13 +273,17 @@ def _credential_object(credentials: str | None) -> dict | None:
 # re-enrolled on every login) or unknown — stays with the target slot: a
 # stale restore of an unlisted shared field merely re-prompts for auth,
 # while carrying a live account-bound field across a switch would present
-# one account's credential under another.
+# one account's credential under another. keychainOverflow (Claude Code
+# 2.1.331+) points at a machine-level Keychain item cswap never swaps. It
+# follows the machine only while it holds nothing but slot and key; otherwise
+# the target slot's own pointer is kept as stored.
 SHARED_CREDENTIAL_KEYS = frozenset({
     "mcpOAuth",
     "mcpOAuthClientConfig",
     "mcpXaaIdp",
     "mcpXaaIdpConfig",
     "pluginSecrets",
+    "keychainOverflow",
 })
 
 # Account-scoped siblings cswap knows about, named so the unrecognized-key
@@ -311,7 +331,10 @@ def merge_shared_credential_fields(
     The allowlisted keys are wholly live-owned, presence and absence alike:
     the target's copies are discarded and ``shared_fields`` supplies the
     current generation, so a shared key the machine no longer holds is not
-    resurrected from the slot's snapshot. All other target fields pass
+    resurrected from the slot's snapshot. The exception is a
+    ``keychainOverflow`` pointer on either side that carries more than
+    ``slot`` and ``key`` (or is not a dict): the target's own pointer, or
+    none, is kept as stored. All other target fields pass
     through untouched. Returns ``target_credentials`` unchanged when it is
     not a JSON credential object carrying a Claude login (managed API keys
     and opaque legacy shapes stay activatable verbatim).
@@ -326,6 +349,17 @@ def merge_shared_credential_fields(
         if key not in SHARED_CREDENTIAL_KEYS
     }
     composed.update(shared_fields)
+    pointers = (
+        shared_fields.get("keychainOverflow", {}),
+        target.get("keychainOverflow", {}),
+    )
+    if any(
+        not isinstance(p, dict) or not p.keys() <= {"slot", "key"}
+        for p in pointers
+    ):
+        composed.pop("keychainOverflow", None)
+        if "keychainOverflow" in target:
+            composed["keychainOverflow"] = target["keychainOverflow"]
     return json.dumps(composed)
 
 
@@ -1844,7 +1878,7 @@ class CredentialStore:
     # may be the only live copy of some account's refresh token). Entries are
     # append-only base64 files with a JSON manifest carrying the
     # classification evidence; nothing consumes them automatically — recovery
-    # is the documented /login + `cswap add [--slot N]`, and these files are
+    # is the documented `cswap login N`, and these files are
     # forensic material for maintainers.
     #
     # Deliberately 0600 files on every platform, unlike the slot backups and

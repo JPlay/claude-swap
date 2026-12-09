@@ -54,7 +54,8 @@ class AccountUsageCard(A.NSView):
         return True
 
     def drawRect_(self, rect):
-        from claude_swap.menubar import _live_countdown, _rolled_weekly_window
+        from claude_swap import oauth
+        from claude_swap.menubar import _live_countdown
 
         d = self.data
         tr = self.owner()._t
@@ -96,27 +97,30 @@ class AccountUsageCard(A.NSView):
             return
         now = time.time()
         windows = [(tr('5 hours'), usage.get('five_hour'), d['threshold']),
-                   (tr('Weekly'), _rolled_weekly_window(usage.get('seven_day'), now), d['weekly'])]
+                   (tr('Weekly'), usage.get('seven_day'), d['weekly'])]
         models = usage.get('scoped') or []
         gap = 14
         available = w - 38
         model_width = 40 if models else 0
         col = (available - gap - (model_width + gap if models else 0)) / 2
         for i, scoped in enumerate(models):
-            model = _rolled_weekly_window(scoped, now) or {}
+            model = scoped if isinstance(scoped, dict) else {}
+            passed = oauth.window_reset_passed(model, now)
             value = model.get('pct')
-            text = f'{value:.0f}%' if isinstance(value, (float, int)) else '—'
+            text = '?' if passed else (f'{value:.0f}%' if isinstance(value, (float, int)) else '—')
             x = w - 19 - model_width
-            label(scoped.get('name') or tr('Model'), x, 32 + 35 * i, model_width, 10, secondary, right=True)
+            label(model.get('name') or tr('Model'), x, 32 + 35 * i, model_width, 10, secondary, right=True)
             label(text, x, 47 + 35 * i, model_width, 11, secondary, bold=True, right=True)
         for i, (name, window, threshold) in enumerate(windows):
             x = 19 + i * (col + gap)
             y = 32
-            value = window.get('pct') if isinstance(window, dict) else None
+            passed = oauth.window_reset_passed(window, now)
+            value = window.get('pct') if isinstance(window, dict) and not passed else None
             valid = isinstance(value, (int, float))
             tint = RED if valid and value >= (threshold or 97) else ORANGE if valid and value >= 80 else BLUE if i == 0 else GREEN
             label(name, x, y, col - 44, 10, A.NSColor.secondaryLabelColor())
-            label(f'{value:.0f}%' if valid else '—', x + col - 42, y - 3, 42, 14, tint if valid else A.NSColor.tertiaryLabelColor(), True, right=True)
+            pct_text = '?' if passed else (f'{value:.0f}%' if valid else '—')
+            label(pct_text, x + col - 42, y - 3, 42, 14, tint if valid else A.NSColor.tertiaryLabelColor(), True, right=True)
             box(((x, y + 21), (col, 5)), A.NSColor.separatorColor().colorWithAlphaComponent_(.22), 2.5)
             if valid and value > 0:
                 box(((x, y + 21), (max(3, col * min(100, max(0, value)) / 100), 5)), tint, 2.5)

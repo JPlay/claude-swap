@@ -62,6 +62,7 @@ ZH = {
     'Quit': '退出',
     'No managed accounts': '尚未添加账号',
     'Add account': '添加账号',
+    'Sign in to another account…': '登录其他账号…',
     'From current login': '从当前登录添加',
     'From setup-token…': '使用 setup-token 添加…',
     'Remove account': '移除账号',
