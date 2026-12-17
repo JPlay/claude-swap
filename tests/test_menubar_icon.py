@@ -106,19 +106,18 @@ def test_render_status_icon_template_and_compact_width():
     ]
     img, length = render_status_icon(59.0, "59", slots4)
     assert img.isTemplate() is True
-    assert length <= 40.0
+    assert length == 19.0
     assert img.TIFFRepresentation()
 
-    # Single account stays even narrower
-    img1, length1 = render_status_icon(100.0, "100", [slots4[1]])
+    # Single account and 6+ accounts keep the exact same 19pt footprint
+    img1, length1 = render_status_icon(100.0, "100", [slots4[1]], auto_switch_enabled=False)
     assert img1.isTemplate() is True
-    assert length1 < length
+    assert length1 == 19.0
 
-    # Six accounts wrap into 2 tight columns cleanly
     slots6 = slots4 + [
         AccountSlotStatus(5, "a5", False, False, 0.0, 10.0),
         AccountSlotStatus(6, "a6", False, True, 99.0, 10.0, "5h-full"),
     ]
     img6, length6 = render_status_icon(None, "?", slots6, attention=True)
     assert img6.isTemplate() is True
-    assert length6 > length
+    assert length6 == 19.0
