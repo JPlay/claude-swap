@@ -187,21 +187,21 @@ def _icon_layout(slot_count: int, attention: bool = False) -> dict:
         v_step = 0.0
         col_step = 0.0
     else:
-        gap = 3.2
+        gap = 2.0
         cols = 1 if slot_count <= 5 else 2
         per_col = (slot_count + cols - 1) // cols
-        dot_d = 3.0 if per_col <= 4 else 2.5
-        pill_w = 5.2 if per_col <= 4 else 4.4
+        dot_d = 2.8 if per_col <= 4 else 2.3
+        pill_w = 4.2 if per_col <= 4 else 3.8
         if per_col <= 1:
             v_step = 0.0
         elif per_col <= 3:
-            v_step = 5.5
+            v_step = 5.4
         elif per_col == 4:
             v_step = 5.0
         else:
             v_step = 15.6 / (per_col - 1)
-        col_step = pill_w + 2.2
-        dots_w = (cols - 1) * col_step + pill_w + 0.8
+        col_step = pill_w + 1.8
+        dots_w = (cols - 1) * col_step + pill_w + 0.4
 
     content_w = attn_w + ring_size + gap + dots_w
     return {
@@ -271,11 +271,11 @@ def render_status_icon(
             ex.drawAtPoint_withAttributes_((0.5, cy - ex_sz.height / 2.0), attrs_ex)
             x += layout["attn_w"]
 
-        # 19pt monochrome ring gauge (no color shifts on single-account high usage)
+        # 19pt monochrome ring gauge (slightly thinner stroke gives bigger, crisper center digits)
         ring_size = layout["ring_size"]
         cx = x + ring_size / 2.0
-        r = 8.3
-        lw = 1.85
+        r = 8.6
+        lw = 1.65
 
         track = A.NSBezierPath.bezierPathWithOvalInRect_(((cx - r, cy - r), (r * 2, r * 2)))
         track.setLineWidth_(lw)
@@ -294,12 +294,12 @@ def render_status_icon(
             ink(1.0).setStroke()
             arc.stroke()
 
-        fsize = 6.9 if len(label) >= 3 else 8.6
+        fsize = 7.4 if len(label) >= 3 else 9.8
         font = A.NSFont.monospacedDigitSystemFontOfSize_weight_(fsize, A.NSFontWeightBold)
         attrs = {A.NSFontAttributeName: font, A.NSForegroundColorAttributeName: ink(1.0)}
         ns = A.NSString.stringWithString_(label)
         sz = ns.sizeWithAttributes_(attrs)
-        ns.drawAtPoint_withAttributes_((cx - sz.width / 2.0, cy - sz.height / 2.0 + 0.1), attrs)
+        ns.drawAtPoint_withAttributes_((cx - sz.width / 2.0, cy - sz.height / 2.0 + 0.15), attrs)
 
         # Vertical per-account 5h status dots (top-to-bottom = dropdown order)
         if layout["cols"] > 0:
