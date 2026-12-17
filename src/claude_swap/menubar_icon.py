@@ -1,4 +1,4 @@
-"""Compact monochrome macOS menu-bar icon: 5h half-arc gauge + ⇄ + dynamic N account dots.
+"""Compact monochrome macOS menu-bar icon: 5h ring gauge + account status dots.
 
 Pure-Python state/tooltip helpers are import-safe without AppKit so they can be
 unit-tested anywhere; AppKit is imported lazily inside the rendering functions.
@@ -26,7 +26,7 @@ class AccountSlotStatus:
 
 
 def should_use_ring_icon(snapshot: dict, settings) -> bool:
-    """Use the compact gauge icon when title shows only percentage(s)."""
+    """Use the compact ring+dots icon when title shows only percentage(s)."""
     if snapshot.get("active_email") is None:
         return False
     if getattr(settings, "show_account_name", False):
@@ -55,7 +55,7 @@ def active_ring_pct(
     settings,
     now: float | None = None,
 ) -> tuple[float | None, str]:
-    """Return ``(pct_for_arc, label)`` for the active account's gauge."""
+    """Return ``(pct_for_arc, center_label)`` for the active account's ring."""
     now = time.time() if now is None else now
     usage = snapshot.get("active_usage")
     key = "seven_day" if getattr(settings, "title_pct", "5h") == "7d" else "five_hour"
@@ -173,14 +173,52 @@ def format_status_tooltip(
     return "\n".join(lines)
 
 
-def _icon_layout() -> dict:
-    """Fixed 19x22pt geometry (35pt total in macOS menu bar, matching Watchman)."""
-    content_w = 19.0
+def _icon_layout(slot_count: int, attention: bool = False) -> dict:
+    """Geometry (in pt) for the 22pt-tall status item template image."""
+    ring_size = 19.0
+    attn_w = 5.0 if attention else 0.0
+    if slot_count <= 1:
+        dots_w = 0.0
+        gap = 0.0
+        cols = 0
+        per_col = 0
+        dot_d = 3.0
+        pill_w = 5.2
+        v_step = 0.0
+        col_step = 0.0
+    else:
+        gap = 3.2
+        cols = 1 if slot_count <= 5 else 2
+        per_col = (slot_count + cols - 1) // cols
+        dot_d = 3.0 if per_col <= 4 else 2.5
+        pill_w = 5.2 if per_col <= 4 else 4.4
+        if per_col <= 1:
+            v_step = 0.0
+        elif per_col <= 3:
+            v_step = 5.5
+        elif per_col == 4:
+            v_step = 5.0
+        else:
+            v_step = 15.6 / (per_col - 1)
+        col_step = pill_w + 2.2
+        dots_w = (cols - 1) * col_step + pill_w + 0.8
+
+    content_w = attn_w + ring_size + gap + dots_w
     return {
         "height": 22.0,
+        "attn_w": attn_w,
+        "ring_size": ring_size,
+        "gap": gap,
+        "cols": cols,
+        "per_col": per_col,
+        "dot_d": dot_d,
+        "pill_w": pill_w,
+        "v_step": v_step,
+        "col_step": col_step,
         "content_w": content_w,
-        # macOS adds ~8pt outer gutter on each side of an NSStatusItem -> 35pt total.
-        "item_length": content_w,
+        # macOS already adds ~8pt outer gutter on each side of an NSStatusItem,
+        # so matching the content width avoids double-padding.
+        "item_length": float(int(content_w + 0.999)),
     }
 
 
@@ -190,13 +228,11 @@ def render_status_icon(
     slots: list[AccountSlotStatus],
     *,
     attention: bool = False,
-    auto_switch_enabled: bool = True,
 ):
-    """Render 10B: crisp 2x Retina template NSImage (5h half-arc + ⇄ + dynamic N bottom slots)."""
+    """Render a crisp 2x Retina monochrome template NSImage + target status item length."""
     import AppKit as A
 
-    del label  # Intentionally numberless; exact percentage lives in hover tooltip.
-    layout = _icon_layout()
+    layout = _icon_layout(len(slots), attention=attention)
     w = layout["content_w"]
     h = layout["height"]
     scale = 2.0
@@ -223,105 +259,87 @@ def render_status_icon(
         def ink(alpha: float = 1.0):
             return A.NSColor.colorWithWhite_alpha_(0.0, alpha)
 
-        cx = w / 2.0
-        # Standard AppKit coordinates (y=0 bottom, y=22 top):
-        # Top 180-deg semicircle sweeps clockwise from 180 deg (left) to 0 deg (right).
-        arc_cy = 9.4
-        r = 7.9
-        lw = 1.95
+        cy = h / 2.0
+        x = 0.0
 
-        track = A.NSBezierPath.bezierPath()
+        # Subtle '!' indicator only when the auto-switch engine stopped unexpectedly.
+        if attention:
+            font_ex = A.NSFont.boldSystemFontOfSize_(11.0)
+            attrs_ex = {A.NSFontAttributeName: font_ex, A.NSForegroundColorAttributeName: ink(1.0)}
+            ex = A.NSString.stringWithString_("!")
+            ex_sz = ex.sizeWithAttributes_(attrs_ex)
+            ex.drawAtPoint_withAttributes_((0.5, cy - ex_sz.height / 2.0), attrs_ex)
+            x += layout["attn_w"]
+
+        # 19pt monochrome ring gauge (no color shifts on single-account high usage)
+        ring_size = layout["ring_size"]
+        cx = x + ring_size / 2.0
+        r = 8.3
+        lw = 1.85
+
+        track = A.NSBezierPath.bezierPathWithOvalInRect_(((cx - r, cy - r), (r * 2, r * 2)))
         track.setLineWidth_(lw)
-        track.setLineCapStyle_(A.NSLineCapStyleRound)
-        track.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_clockwise_(
-            (cx, arc_cy), r, 180.0, 0.0, True
-        )
-        ink(0.22).setStroke()
+        ink(0.24).setStroke()
         track.stroke()
 
         if pct is not None and pct > 0:
             frac = max(0.0, min(1.0, pct / 100.0))
-            fg = A.NSBezierPath.bezierPath()
-            fg.setLineWidth_(lw)
-            fg.setLineCapStyle_(A.NSLineCapStyleRound)
-            fg.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_clockwise_(
-                (cx, arc_cy), r, 180.0, 180.0 - 180.0 * frac, True
+            arc = A.NSBezierPath.bezierPath()
+            arc.setLineWidth_(lw)
+            arc.setLineCapStyle_(A.NSLineCapStyleRound)
+            # Standard AppKit coords (y up): 90 deg is 12 o'clock, clockwise decreases angle.
+            arc.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_clockwise_(
+                (cx, cy), r, 90.0, 90.0 - 360.0 * frac, True
             )
             ink(1.0).setStroke()
-            fg.stroke()
+            arc.stroke()
 
-        # Center dome: subtle '!' if auto-switch stopped unexpectedly; otherwise crisp ⇄
-        # (slightly lighter when auto-switch is turned off).
-        if attention:
-            font_ex = A.NSFont.boldSystemFontOfSize_(8.8)
-            attrs_ex = {A.NSFontAttributeName: font_ex, A.NSForegroundColorAttributeName: ink(0.95)}
-            ex = A.NSString.stringWithString_("!")
-            ex_sz = ex.sizeWithAttributes_(attrs_ex)
-            ex.drawAtPoint_withAttributes_((cx - ex_sz.width / 2.0, arc_cy - 1.2), attrs_ex)
-        else:
-            cy_glyph = 11.3
-            hw, dy, hd = 2.8, 1.35, 1.25
-            ink(0.66 if auto_switch_enabled else 0.28).setStroke()
-            p = A.NSBezierPath.bezierPath()
-            p.setLineWidth_(1.0)
-            p.setLineCapStyle_(A.NSLineCapStyleRound)
-            p.setLineJoinStyle_(A.NSLineJoinStyleRound)
-            # Top arrow -> right
-            p.moveToPoint_((cx - hw, cy_glyph + dy))
-            p.lineToPoint_((cx + hw, cy_glyph + dy))
-            p.moveToPoint_((cx + hw - hd, cy_glyph + dy + hd))
-            p.lineToPoint_((cx + hw, cy_glyph + dy))
-            p.lineToPoint_((cx + hw - hd, cy_glyph + dy - hd))
-            # Bottom arrow -> left
-            p.moveToPoint_((cx + hw, cy_glyph - dy))
-            p.lineToPoint_((cx - hw, cy_glyph - dy))
-            p.moveToPoint_((cx - hw + hd, cy_glyph - dy + hd))
-            p.lineToPoint_((cx - hw, cy_glyph - dy))
-            p.lineToPoint_((cx - hw + hd, cy_glyph - dy - hd))
-            p.stroke()
+        fsize = 6.9 if len(label) >= 3 else 8.6
+        font = A.NSFont.monospacedDigitSystemFontOfSize_weight_(fsize, A.NSFontWeightBold)
+        attrs = {A.NSFontAttributeName: font, A.NSForegroundColorAttributeName: ink(1.0)}
+        ns = A.NSString.stringWithString_(label)
+        sz = ns.sizeWithAttributes_(attrs)
+        ns.drawAtPoint_withAttributes_((cx - sz.width / 2.0, cy - sz.height / 2.0 + 0.1), attrs)
 
-        # Bottom dynamic N account slots (1..5 dots/pill, 6+ equal-width micro-pills)
-        n = len(slots)
-        by = 4.3
-        if 1 <= n <= 5:
-            d = 2.35 if n <= 4 else 2.0
-            step = min(4.6, 15.2 / max(1, n - 1)) if n > 1 else 0.0
-            span = step * (n - 1)
-            for i, slot in enumerate(slots):
-                dx = cx - span / 2.0 + i * step
+        # Vertical per-account 5h status dots (top-to-bottom = dropdown order)
+        if layout["cols"] > 0:
+            start_x = x + ring_size + layout["gap"]
+            per_col = layout["per_col"]
+            dot_d = layout["dot_d"]
+            pill_w = layout["pill_w"]
+            v_step = layout["v_step"]
+            col_step = layout["col_step"]
+
+            for idx, slot in enumerate(slots):
+                col = idx // per_col
+                row = idx % per_col
+                n_in_col = min(per_col, len(slots) - col * per_col)
+                span = v_step * (n_in_col - 1)
+                dy = cy + span / 2.0 - row * v_step
+                dx = start_x + col * col_step
+
                 if slot.is_active:
-                    pw, ph = d + 1.0, d
-                    rect = ((dx - pw / 2.0, by - ph / 2.0), (pw, ph))
-                    path = A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(rect, ph / 2.0, ph / 2.0)
+                    rect = ((dx, dy - dot_d / 2.0), (pill_w, dot_d))
+                    path = A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(
+                        rect, dot_d / 2.0, dot_d / 2.0
+                    )
                     if slot.exhausted:
-                        path.setLineWidth_(0.85)
-                        ink(0.55).setStroke()
+                        ink(0.54).setStroke()
+                        path.setLineWidth_(0.95)
                         path.stroke()
                     else:
                         ink(1.0).setFill()
                         path.fill()
                 else:
-                    rect = ((dx - d / 2.0, by - d / 2.0), (d, d))
+                    rect = ((dx, dy - dot_d / 2.0), (dot_d, dot_d))
                     path = A.NSBezierPath.bezierPathWithOvalInRect_(rect)
                     if slot.exhausted:
-                        path.setLineWidth_(0.85)
-                        ink(0.44).setStroke()
+                        ink(0.48).setStroke()
+                        path.setLineWidth_(0.95)
                         path.stroke()
                     else:
-                        ink(0.72).setFill()
+                        ink(0.88).setFill()
                         path.fill()
-        elif n >= 6:
-            total_w = 17.6
-            gap = 1.1
-            seg_w = max(1.0, (total_w - gap * (n - 1)) / n)
-            x0 = cx - total_w / 2.0
-            for i, slot in enumerate(slots):
-                sx = x0 + i * (seg_w + gap)
-                sh = 2.6 if slot.is_active else 2.0
-                rect = ((sx, by - sh / 2.0), (seg_w, sh))
-                path = A.NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(rect, 0.9, 0.9)
-                ink(0.18 if slot.exhausted else (1.0 if slot.is_active else 0.70)).setFill()
-                path.fill()
     finally:
         A.NSGraphicsContext.restoreGraphicsState()
 
@@ -340,7 +358,10 @@ def apply_status_bar(
     *,
     attention: bool = False,
 ) -> bool:
-    """Update the rumps app's NSStatusItem with the compact gauge icon or text fallback."""
+    """Update the rumps app's NSStatusItem with the ring+dots icon or text fallback.
+
+    Returns True when the ring icon is active and applied (or queued for launch).
+    """
     import AppKit as A
 
     now = time.time()
@@ -361,13 +382,7 @@ def apply_status_bar(
 
     if should_use_ring_icon(snapshot, settings):
         pct, label = active_ring_pct(snapshot, settings, now=now)
-        img, item_length = render_status_icon(
-            pct,
-            label,
-            slots,
-            attention=attention,
-            auto_switch_enabled=bool(getattr(settings, "auto_switch_enabled", True)),
-        )
+        img, item_length = render_status_icon(pct, label, slots, attention=attention)
         app._icon_nsimage = img
         app._title = ""
         app._desired_status_length = item_length
