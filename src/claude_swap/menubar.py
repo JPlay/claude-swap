@@ -930,9 +930,24 @@ def run(switcher) -> int:
             if self._dirty:
                 self._dirty = False
                 self.rebuild_menu()
+            self._sync_status_bar()
             self._detect_active_change()
             self._drain_engine_events()
             self._refresh_health_row()
+
+        def _sync_status_bar(self):
+            nsapp = getattr(self, "_nsapp", None)
+            nsitem = getattr(nsapp, "nsstatusitem", None) if nsapp is not None else None
+            if nsitem is None:
+                return
+            desired_len = getattr(self, "_desired_status_length", None)
+            if desired_len is not None and nsitem.length() != desired_len:
+                nsitem.setLength_(desired_len)
+            desired_tip = getattr(self, "_desired_status_tooltip", None)
+            if desired_tip is not None and hasattr(nsitem, "button"):
+                btn = nsitem.button()
+                if btn is not None and btn.toolTip() != desired_tip:
+                    btn.setToolTip_(desired_tip)
 
         def _health(self):
             return health_label(
@@ -1100,13 +1115,24 @@ def run(switcher) -> int:
             self._save_and_rebuild()
 
         def rebuild_menu(self):
+            from claude_swap.menubar_icon import apply_status_bar
+
             health, attention = self._health()
             self._health_attention = attention
-            self.title = format_title(
+            core_policy = load_settings(self.switcher.backup_dir)
+            fallback_title = format_title(
                 self.snapshot["active_email"],
                 self.snapshot["active_usage"],
                 self.settings,
                 alias=self.snapshot.get("active_alias"),
+                attention=attention,
+            )
+            apply_status_bar(
+                self,
+                self.snapshot,
+                self.settings,
+                core_policy,
+                fallback_title,
                 attention=attention,
             )
             # Stop a rumps memory leak: rumps registers each menu item's callback
@@ -1129,7 +1155,7 @@ def run(switcher) -> int:
                             _purge(_sub)
                 _purge(self.menu._menu)
             self.menu.clear()
-            policy = load_settings(self.switcher.backup_dir) if self.settings.account_cards else None
+            policy = core_policy if self.settings.account_cards else None
             account_items = []
             for (
                 num, email, is_active, display, _last_good, alias, disabled, fetched_at,
